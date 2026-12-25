@@ -16,9 +16,7 @@ vim.g.markdown_fenced_languages = {
 
 -- Set to true if you have a Nerd Font installed and selected in the terminal
 vim.g.have_nerd_font = true
-
 vim.o.winborder = 'rounded'
-
 vim.o.modeline = false
 
 -- [[ Setting options ]]
@@ -46,8 +44,18 @@ vim.schedule(function()
   vim.o.clipboard = 'unnamedplus'
 end)
 
--- Enable break indent
-vim.o.breakindent = true
+-- Disable line wrapping by default; enable only for prose file types
+vim.o.wrap = false
+vim.o.linebreak = false
+vim.o.breakindent = false
+vim.api.nvim_create_autocmd('FileType', {
+  pattern = { 'text', 'markdown' },
+  callback = function()
+    vim.wo.wrap = true
+    vim.wo.linebreak = true
+    vim.wo.breakindent = true
+  end,
+})
 
 -- Save undo history
 vim.o.undofile = true
@@ -77,7 +85,7 @@ vim.o.splitbelow = true
 --  It is very similar to `vim.o` but offers an interface for conveniently interacting with tables.
 --   See `:help lua-options`
 --   and `:help lua-options-guide`
-vim.o.list = true
+vim.o.list = false
 vim.opt.listchars = { tab = '» ', trail = '·', nbsp = '␣' }
 
 -- Preview substitutions live, as you type!
@@ -108,10 +116,22 @@ vim.keymap.set('i', 'jk', '<Esc>')
 vim.keymap.set('n', '<leader>q', vim.diagnostic.setloclist, { desc = 'Open diagnostic [Q]uickfix list' })
 
 -- Sessions
-vim.api.nvim_set_keymap('n', '<leader>ss', "<cmd>mksession! ~/workspace/.sessions/last.vim | echo 'Session overwritten'<CR> ", { desc = 'Save session' })
-vim.api.nvim_set_keymap('n', '<leader>mks', ':mksession! ~/workspace/.sessions/', { desc = 'Create session' })
-vim.api.nvim_set_keymap('n', '<leader>rs', ':so ~/workspace/.sessions/', { desc = 'Restore session' })
+local session_dir = vim.fs.normalize(vim.env.VIM_SESSION_DIR or vim.fn.stdpath 'state' .. '/sessions')
+vim.fn.mkdir(session_dir, 'p')
+vim.keymap.set('n', '<leader>ss', function()
+  vim.cmd.mksession { vim.fn.fnameescape(session_dir .. '/last.vim'), bang = true }
+  print 'Session overwritten'
+end, { desc = 'Save session' })
+vim.keymap.set('n', '<leader>mks', function()
+  return ':mksession! ' .. vim.fn.fnameescape(session_dir) .. '/'
+end, { expr = true, desc = 'Create session' })
+vim.keymap.set('n', '<leader>rs', function()
+  return ':source ' .. vim.fn.fnameescape(session_dir) .. '/'
+end, { expr = true, desc = 'Restore session' })
 vim.api.nvim_set_keymap('n', '<leader>e', '<cmd>Lex<cr>', {})
+
+-- Copy filename to clipboard
+vim.api.nvim_set_keymap('n', '<leader>cf', "<cmd>call setreg('+', expand('%'))<cr>", { desc = 'Copy filename to clipboard' })
 
 -- Exit terminal mode in the builtin terminal with a shortcut that is a bit easier
 -- for people to discover. Otherwise, you normally need to press <C-\><C-n>, which
@@ -145,6 +165,41 @@ vim.keymap.set('n', '<C-k>', '<C-w><C-k>', { desc = 'Move focus to the upper win
 -- [[ Basic Autocommands ]]
 --  See `:help lua-guide-autocommands`
 
+-- Force 2-space indentation for TypeScript/JavaScript files
+vim.api.nvim_create_autocmd('FileType', {
+  pattern = { 'typescript', 'typescriptreact', 'javascript', 'javascriptreact' },
+  callback = function()
+    vim.bo.tabstop = 2
+    vim.bo.shiftwidth = 2
+    vim.bo.softtabstop = 2
+    vim.bo.expandtab = true
+  end,
+})
+
+-- Force 4-space indentation for Python files (PEP 8)
+-- See :help ft-python-indent. Vim's bundled python indent script defaults
+-- to shiftwidth()*2 for hanging indents (open paren, nothing following on
+-- that line), to avoid visual ambiguity with a following block body; and
+-- aligns a closing paren under the *previous line's* first non-blank char
+-- rather than the opening line. Both read as "randomly 8-space indented"
+-- with shiftwidth=4. This restores 1x hanging indent and dedents the
+-- closing paren to match the line that opened the construct.
+vim.g.python_indent = {
+  open_paren = 'shiftwidth()',
+  nested_paren = 'shiftwidth()',
+  continue = 'shiftwidth()',
+  closed_paren_align_last_line = false,
+}
+vim.api.nvim_create_autocmd('FileType', {
+  pattern = { 'python' },
+  callback = function()
+    vim.bo.tabstop = 4
+    vim.bo.shiftwidth = 4
+    vim.bo.softtabstop = 4
+    vim.bo.expandtab = true
+  end,
+})
+
 -- Highlight when yanking (copying) text
 --  Try it with `yap` in normal mode
 --  See `:help vim.hl.on_yank()`
@@ -155,6 +210,10 @@ vim.api.nvim_create_autocmd('TextYankPost', {
     vim.hl.on_yank()
   end,
 })
+
+if vim.env.NVIM_NODE_BIN then
+  vim.env.PATH = vim.env.NVIM_NODE_BIN .. ':' .. vim.env.PATH
+end
 
 -- [[ Install `lazy.nvim` plugin manager ]]
 --    See `:help lazy.nvim.txt` or https://github.com/folke/lazy.nvim for more info
@@ -217,6 +276,11 @@ require('lazy').setup({
         delete = { text = '_' },
         topdelete = { text = '‾' },
         changedelete = { text = '~' },
+      },
+      current_line_blame = true,
+      current_line_blame_opts = {
+        delay = 500,
+        virt_text_pos = 'eol',
       },
     },
   },
@@ -305,7 +369,7 @@ require('lazy').setup({
 
         -- `build` is used to run some command when the plugin is installed/updated.
         -- This is only run then, not every time Neovim starts up.
-        build = 'make',
+        build = 'cmake -S. -Bbuild -DCMAKE_BUILD_TYPE=Release && cmake --build build --config Release --target install',
 
         -- `cond` is a condition used to determine whether this plugin should be
         -- installed and loaded.
@@ -340,16 +404,31 @@ require('lazy').setup({
 
       -- [[ Configure Telescope ]]
       -- See `:help telescope` and `:help telescope.setup()`
+      local actions = require 'telescope.actions'
       require('telescope').setup {
         -- You can put your default mappings / updates / etc. in here
         --  All the info you're looking for is in `:help telescope.setup()`
         --
-        -- defaults = {
-        --   mappings = {
-        --     i = { ['<c-enter>'] = 'to_fuzzy_refine' },
-        --   },
-        -- },
-        -- pickers = {}
+        defaults = {
+          -- mappings = {
+          --   i = { ['<c-enter>'] = 'to_fuzzy_refine' },
+          -- },
+          preview = {
+            treesitter = true,
+          },
+        },
+        pickers = {
+          buffers = {
+            mappings = {
+              i = {
+                ['<C-d>'] = actions.delete_buffer + actions.move_to_top,
+              },
+              n = {
+                ['<C-d>'] = actions.delete_buffer + actions.move_to_top,
+              },
+            },
+          },
+        },
         extensions = {
           ['ui-select'] = {
             require('telescope.themes').get_dropdown(),
@@ -396,6 +475,8 @@ require('lazy').setup({
       vim.keymap.set('n', '<leader>sn', function()
         builtin.find_files { cwd = vim.fn.stdpath 'config' }
       end, { desc = '[S]earch [N]eovim files' })
+
+      vim.keymap.set('n', '<leader>gss', builtin.git_status, { desc = '[G]it [S]tatus' })
     end,
   },
 
@@ -447,13 +528,21 @@ require('lazy').setup({
               ['<CR>'] = cmp.mapping.confirm { select = true }, -- Accept currently selected item. Set `select` to `false` to only confirm explicitly selected items.
             },
             sources = cmp.config.sources({
-              { name = 'nvim_lsp' },
+              -- { name = 'nvim_lsp' },
               -- { name = 'vsnip' }, -- For vsnip users.
               { name = 'luasnip' }, -- For luasnip users.
               -- { name = 'ultisnips' }, -- For ultisnips users.
               -- { name = 'snippy' }, -- For snippy users.
             }, {
               { name = 'buffer' },
+              {
+                name = 'nvim_lsp',
+                option = {
+                  markdown_oxide = {
+                    keyword_pattern = [[\(\k\| \|\/\|#\)\+]],
+                  },
+                },
+              },
             }),
           }
         end,
@@ -531,6 +620,7 @@ require('lazy').setup({
           -- Jump to the definition of the word under your cursor.
           --  This is where a variable was first declared, or where a function is defined, etc.
           --  To jump back, press <C-t>.
+          map('gd', require('telescope.builtin').lsp_definitions, '[G]oto [D]efinition')
           map('grd', require('telescope.builtin').lsp_definitions, '[G]oto [D]efinition')
 
           -- WARN: This is not Goto Definition, this is Goto Declaration.
@@ -650,8 +740,7 @@ require('lazy').setup({
       --        For example, to see the options for `lua_ls`, you could go to: https://luals.github.io/wiki/settings/
       local servers = {
         -- clangd = {},
-        -- gopls = {},
-        -- pyright = {},
+        gopls = { settings = { gopls = { gofumpt = true } } },
         -- rust_analyzer = {},
         -- ... etc. See `:help lspconfig-all` for a list of all the pre-configured LSPs
         --
@@ -659,7 +748,16 @@ require('lazy').setup({
         --    https://github.com/pmizio/typescript-tools.nvim
         --
         -- But for many setups, the LSP (`ts_ls`) will work just fine
-        -- ts_ls = {},
+        ts_ls = {},
+        html = {},
+        cssls = {},
+        jsonls = {},
+        emmet_language_server = {},
+        ruff = {},
+        pyright = {},
+        asm_lsp = {},
+        prismals = {},
+        marksman = {}, -- Markdown LSP
         -- denols = {},
         --
 
@@ -695,22 +793,20 @@ require('lazy').setup({
       local ensure_installed = vim.tbl_keys(servers or {})
       vim.list_extend(ensure_installed, {
         'stylua', -- Used to format Lua code
+        'prettier', -- Used to format JS/TS/JSON/CSS/etc
+        'prettierd', -- Faster prettier, tried first
+        'ruff', -- Used to format Python code
       })
       require('mason-tool-installer').setup { ensure_installed = ensure_installed }
 
+      vim.lsp.config('*', { capabilities = capabilities })
+      for name, config in pairs(servers) do
+        vim.lsp.config(name, config)
+      end
+
       require('mason-lspconfig').setup {
-        ensure_installed = {}, -- explicitly set to an empty table (Kickstart populates installs via mason-tool-installer)
-        automatic_installation = false,
-        handlers = {
-          function(server_name)
-            local server = servers[server_name] or {}
-            -- This handles overriding only values explicitly passed
-            -- by the server configuration above. Useful when disabling
-            -- certain features of an LSP (for example, turning off formatting for ts_ls)
-            server.capabilities = vim.tbl_deep_extend('force', {}, capabilities, server.capabilities or {})
-            require('lspconfig')[server_name].setup(server)
-          end,
-        },
+        ensure_installed = {}, -- mason-tool-installer does the installing
+        automatic_enable = vim.tbl_keys(servers),
       }
     end,
   },
@@ -738,20 +834,34 @@ require('lazy').setup({
         local disable_filetypes = { c = true, cpp = true }
         if disable_filetypes[vim.bo[bufnr].filetype] then
           return nil
-        else
-          return {
-            timeout_ms = 500,
-            lsp_format = 'fallback',
-          }
         end
+        -- Run organize imports before prettier for TS/JS files
+        local ts_filetypes = { typescript = true, typescriptreact = true, javascript = true, javascriptreact = true }
+        if ts_filetypes[vim.bo[bufnr].filetype] then
+          local clients = vim.lsp.get_clients { bufnr = bufnr, name = 'ts_ls' }
+          if #clients > 0 then
+            vim.lsp.buf_request_sync(bufnr, 'workspace/executeCommand', {
+              command = '_typescript.organizeImports',
+              arguments = { vim.api.nvim_buf_get_name(bufnr) },
+            }, 3000)
+          end
+        end
+        return {
+          timeout_ms = 500,
+          lsp_format = 'fallback',
+        }
       end,
       formatters_by_ft = {
         lua = { 'stylua' },
-        -- Conform can also run multiple formatters sequentially
-        -- python = { "isort", "black" },
-        --
-        -- You can use 'stop_after_first' to run the first available formatter from the list
-        -- javascript = { "prettierd", "prettier", stop_after_first = true },
+        javascript = { 'prettierd', 'prettier', stop_after_first = true },
+        javascriptreact = { 'prettierd', 'prettier', stop_after_first = true },
+        typescript = { 'prettierd', 'prettier', stop_after_first = true },
+        typescriptreact = { 'prettierd', 'prettier', stop_after_first = true },
+        json = { 'prettierd', 'prettier', stop_after_first = true },
+        css = { 'prettierd', 'prettier', stop_after_first = true },
+        html = { 'prettierd', 'prettier', stop_after_first = true },
+        markdown = { 'prettierd', 'prettier', stop_after_first = true },
+        python = { 'ruff_organize_imports', 'ruff_format' },
       },
     },
   },
@@ -811,6 +921,16 @@ require('lazy').setup({
         return '%2l:%-2v'
       end
 
+      ---@diagnostic disable-next-line: duplicate-set-field
+      statusline.section_git = function()
+        return ''
+      end
+
+      ---@diagnostic disable-next-line: duplicate-set-field
+      statusline.section_diff = function()
+        return ''
+      end
+
       -- ... and there is more!
       --  Check out: https://github.com/echasnovski/mini.nvim
     end,
@@ -853,7 +973,7 @@ require('lazy').setup({
   -- require 'kickstart.plugins.debug',
   -- require 'kickstart.plugins.indent_line',
   -- require 'kickstart.plugins.lint',
-  -- require 'kickstart.plugins.autopairs',
+  require 'kickstart.plugins.autopairs',
   -- require 'kickstart.plugins.neo-tree',
   require 'kickstart.plugins.gitsigns', -- adds gitsigns recommend keymaps
 
