@@ -754,8 +754,14 @@ require('lazy').setup({
         jsonls = {},
         emmet_language_server = {},
         ruff = {},
-        pyright = {},
-        asm_lsp = {},
+        pyright = {
+          before_init = function(_, config)
+            local python = config.root_dir and config.root_dir .. '/.venv/bin/python'
+            if python and vim.uv.fs_stat(python) then
+              config.settings = vim.tbl_deep_extend('force', config.settings or {}, { python = { pythonPath = python } })
+            end
+          end,
+        },
         prismals = {},
         marksman = {}, -- Markdown LSP
         -- denols = {},
@@ -776,6 +782,10 @@ require('lazy').setup({
           },
         },
       }
+
+      if vim.fn.executable 'cargo' == 1 then
+        servers.asm_lsp = {}
+      end
 
       -- Ensure the servers and tools above are installed
       --
